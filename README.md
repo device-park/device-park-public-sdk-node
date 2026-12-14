@@ -189,7 +189,8 @@ Stop the current session before starting the next unless concurrent sessions are
 |---|---|---|
 | `client.devices()` | Discover devices and installed applications | `list`, `listByDefaultPool`, `get`, `apps` |
 | `client.pools()` | Discover and manage device pools | `list`, `listByDefaultPool`, `create`, `delete`, `addDevices`, `removeDevices` |
-| `client.allocations()` | Reserve and release devices | `create`, `list`, `delete` |
+| `client.allocations()` | Allocate and release devices | `create`, `list`, `delete` |
+| `client.reservations()` | Reserve a device for a future time window | `create`, `list`, `listBySerial`, `listByCode`, `cancel` |
 | `client.sessions()` | Manage test sessions and artifacts | `start`, `list`, `streamUrl`, `streamTicketUrl`, `stop`, `logs`, `screenRecords` |
 | `client.applications()` | Manage APK and IPA artifacts | `upload`, `list`, `delete` |
 
@@ -256,6 +257,63 @@ const request = new DeviceAllocationRequestBuilder()
   .removeApps(RemoveAppSelection.REMOVE_WITHOUT_IS_DEFAULT_APPS)
   .build();
 ```
+
+## Reservations
+
+A reservation holds a device for your client during a future time window. It belongs to the API client, not to an end user: if one client serves several users, keep the owner of each `reservationCode` in your own application.
+
+```typescript
+import {
+  DeviceAllocationRequestBuilder,
+  DeviceReservationRequestBuilder,
+  ReservationFilter,
+  ReservationSearchRequestBuilder,
+  ReservationStatus,
+  SearchOperation
+} from "@device-park/public-sdk";
+
+const startsAt = new Date(Date.now() + 60 * 60 * 1000);
+
+const reservation = await client.reservations().create(
+  new DeviceReservationRequestBuilder()
+    .deviceSerial("R58M123ABC")
+    .devicePoolId("your-pool-id") // required: a pool with reservation enabled
+    .startsAt(startsAt)
+    .endsAt(new Date(startsAt.getTime() + 60 * 60 * 1000))
+    .build()
+);
+
+// Scheduled reservations of the device that have not ended yet
+const scheduled = await client.reservations().list(
+  new ReservationSearchRequestBuilder()
+    .addFilter(ReservationFilter.SERIAL, "R58M123ABC", SearchOperation.EQUAL)
+    .addFilter(ReservationFilter.STATUS, ReservationStatus.SCHEDULED, SearchOperation.EQUAL)
+    .addFilter(ReservationFilter.ENDS_AT, new Date(), SearchOperation.GREATER_THAN)
+    .build()
+);
+
+// Once the window has started, allocate with the code
+await client.allocations().create(
+  new DeviceAllocationRequestBuilder()
+    .serial("R58M123ABC")
+    .reservationCode(reservation.reservationCode)
+    .build()
+);
+
+// A reservation that is still SCHEDULED and no longer needed can be cancelled
+await client.reservations().cancel(reservation.reservationCode);
+```
+
+The server rejects a reservation when:
+
+- `startsAt` is in the past or not before `endsAt`, or `endsAt` is more than 10 days ahead
+- the duration exceeds the pool's max allocation duration
+- the pool is not your client's, does not contain the device or has reservation disabled
+- the device is neither healthy nor busy
+- the window overlaps another scheduled reservation of the device
+- the device is busy and `startsAt` is earlier than the end of its current allocation
+
+While a reservation is active the device can only be allocated with its code. Other allocations on the device end at least 5 minutes before the next reservation starts, and none is accepted when it starts within 5 minutes.
 
 ## Upload an Application
 

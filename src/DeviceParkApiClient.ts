@@ -3,6 +3,7 @@ import { ApplicationApi } from "./applications/ApplicationApi.js";
 import { DeviceParkHttpClient } from "./client/DeviceParkHttpClient.js";
 import { DevicesApi } from "./management/devices/DevicesApi.js";
 import { PoolsApi } from "./management/pools/PoolsApi.js";
+import { ReservationApi } from "./reservations/ReservationApi.js";
 import { SessionApi } from "./sessions/SessionApi.js";
 import { DeviceParkApiClientBuilder } from "./DeviceParkApiClientBuilder.js";
 
@@ -21,6 +22,7 @@ export class DeviceParkApiClient {
   private devicesApi?: DevicesApi;
   private poolsApi?: PoolsApi;
   private allocationsApi?: AllocationApi;
+  private reservationsApi?: ReservationApi;
   private sessionsApi?: SessionApi;
   private applicationsApi?: ApplicationApi;
 
@@ -66,6 +68,17 @@ export class DeviceParkApiClient {
     }
 
     return this.allocationsApi;
+  }
+
+  /**
+   * Returns the public reservations API service.
+   */
+  public reservations(): ReservationApi {
+    if (!this.reservationsApi) {
+      this.reservationsApi = new ReservationApi(this.httpClient);
+    }
+
+    return this.reservationsApi;
   }
 
   /**
