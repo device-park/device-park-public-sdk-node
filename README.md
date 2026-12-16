@@ -13,7 +13,7 @@ The SDK provides typed clients for discovering devices, selecting device pools, 
 - Inspect active and queued allocations.
 - Start multiple sequential sessions from the same active allocation.
 - Stop sessions and collect Appium logs or screen recordings.
-- Get a WebSocket URL to watch the device screen of an active session.
+- Get a WebSocket URL to watch the device screen of an active session or of a private device.
 - Retry a request once with a fresh access token when the API answers `401`.
 - Upload, list and delete APK or IPA artifacts.
 - Enable image injection for supported application-upload workflows.
@@ -187,7 +187,7 @@ Stop the current session before starting the next unless concurrent sessions are
 
 | Service | Purpose | Main methods |
 |---|---|---|
-| `client.devices()` | Discover devices and installed applications | `list`, `listByDefaultPool`, `get`, `apps` |
+| `client.devices()` | Discover devices and installed applications | `list`, `listByDefaultPool`, `get`, `apps`, `streamTicketUrl` |
 | `client.pools()` | Discover and manage device pools | `list`, `listByDefaultPool`, `create`, `delete`, `addDevices`, `removeDevices` |
 | `client.allocations()` | Allocate and release devices | `create`, `list`, `delete` |
 | `client.reservations()` | Reserve a device for a future time window | `create`, `list`, `listBySerial`, `listByCode`, `cancel` |
@@ -217,6 +217,14 @@ const apps = await client.devices().apps(
   new ListDeviceAppsRequestBuilder().filters([filterRequest]).build()
 );
 ```
+
+Get a one-time WebSocket URL for watching the screen of a private device assigned to your client:
+
+```typescript
+const streamUrl = await client.devices().streamTicketUrl("R58M123ABC");
+```
+
+The URL carries a single-use ticket instead of an access token. Request a new one for every connection and do not log it. A public device is rejected with `409`, and a device that is not assigned to your client with `404`.
 
 List the default pool while retaining pagination and sorting options:
 
