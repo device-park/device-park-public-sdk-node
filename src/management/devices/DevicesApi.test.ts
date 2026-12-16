@@ -248,3 +248,76 @@ test("filter constants follow the Java SDK", () => {
   assert.equal(SessionFilter.COMPANY_ID, "COMPANY_ID");
   assert.equal(SessionFilter.COMPANY_NAME, "COMPANY_NAME");
 });
+
+function ticketClient(respond: () => Response) {
+  const calls: { method: string; url: URL; body: unknown }[] = [];
+  const fetchImplementation: typeof fetch = async (input, init) => {
+    if (String(input).endsWith("/uaa/oauth2/token")) {
+      return Response.json({ access_token: "token", token_type: "Bearer", expires_in: 3600 });
+    }
+    calls.push({ method: init?.method ?? "GET", url: new URL(String(input)), body: init?.body });
+    return respond();
+  };
+
+  const client = DeviceParkApiClient.builder()
+    .url("https://devicepark.testinium.io")
+    .credentials(Credentials.create("client-id", "client-secret"))
+    .fetchImplementation(fetchImplementation)
+    .build();
+  return { client, calls };
+}
+
+test("DevicesApi.streamTicketUrl posts for a ticket and returns the URL without an access token", async () => {
+  const ticketUrl = "wss://stream.example/ws/v2/devices/abc/stream?ticket=t1";
+  const { client, calls } = ticketClient(() => Response.json({ url: ticketUrl }));
+
+  try {
+    assert.equal(await client.devices().streamTicketUrl("serial/with space"), ticketUrl);
+  } finally {
+    await client.close();
+  }
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]?.method, "POST");
+  assert.equal(
+    calls[0]?.url.pathname,
+    "/management/api/v2/public/devices/serial%2Fwith%20space/stream-ticket"
+  );
+  assert.equal(calls[0]?.url.search, "");
+  assert.ok(!calls[0]?.body);
+});
+
+test("DevicesApi.streamTicketUrl rejects an empty serial before sending a request", async () => {
+  const { client, calls } = ticketClient(() => Response.json({ url: "wss://stream.example" }));
+
+  try {
+    await assert.rejects(client.devices().streamTicketUrl("   "), /serial cannot be empty/);
+  } finally {
+    await client.close();
+  }
+
+  assert.equal(calls.length, 0);
+});
+
+test("DevicesApi.streamTicketUrl rejects an empty URL", async () => {
+  const { client } = ticketClient(() => Response.json({ url: "  " }));
+
+  try {
+    await assert.rejects(client.devices().streamTicketUrl("abc"), /stream ticket URL is empty/);
+  } finally {
+    await client.close();
+  }
+});
+
+test("DevicesApi.streamTicketUrl surfaces a 409 for a public device", async () => {
+  const { client } = ticketClient(() => new Response("public device", { status: 409 }));
+
+  try {
+    await assert.rejects(
+      client.devices().streamTicketUrl("abc"),
+      (error: unknown) => error instanceof DeviceParkHttpError && error.status === 409
+    );
+  } finally {
+    await client.close();
+  }
+});
