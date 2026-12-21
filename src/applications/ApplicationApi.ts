@@ -1,5 +1,6 @@
 import { DeviceParkHttpClient } from "../client/DeviceParkHttpClient.js";
 import { JsonMapper } from "../core/json/JsonMapper.js";
+import type { Readable } from "node:stream";
 import type { PageDto } from "../model/common/PageDto.js";
 import type { Application } from "../model/applications/Application.js";
 import {
@@ -74,6 +75,25 @@ export class ApplicationApi {
     });
 
     return normalizeApplication(JsonMapper.fromJson<Application>(response));
+  }
+
+  /**
+   * Downloads the application file as an `application/octet-stream`.
+   *
+   * The caller owns the returned stream and must consume or destroy it. Only an application owned by the
+   * authenticated client can be downloaded.
+   *
+   * @example
+   * await pipeline(await client.applications().download(fileKey), createWriteStream("app.apk"));
+   */
+  public async download(fileKey: string): Promise<Readable> {
+    if (!fileKey?.trim()) {
+      throw new DeviceParkConfigError("fileKey cannot be empty");
+    }
+
+    return this.deviceParkHttpClient.getStream(`${APPLICATION_PATH}/${encodeURIComponent(fileKey)}`, {
+      accept: "application/octet-stream"
+    });
   }
 
   /**

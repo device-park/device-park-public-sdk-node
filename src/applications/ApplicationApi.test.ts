@@ -56,3 +56,62 @@ test("maps the server's size_in_bytes to sizeInBytes", async () => {
     await client.close();
   }
 });
+
+function tokenOr(handler: (input: string, init?: RequestInit) => Response | Promise<Response>): typeof fetch {
+  return async (input, init) =>
+    String(input).endsWith("/uaa/oauth2/token")
+      ? Response.json({ access_token: "token", token_type: "Bearer", expires_in: 3600 })
+      : handler(String(input), init);
+}
+
+function buildClient(fetchImplementation: typeof fetch) {
+  return DeviceParkApiClient.builder()
+    .url("https://devicepark.testinium.io")
+    .credentials(Credentials.create("client-id", "client-secret"))
+    .fetchImplementation(fetchImplementation)
+    .build();
+}
+
+test("ApplicationApi downloads an application as a stream", async () => {
+  const requests: Array<{ url: URL; method: string; accept: string | undefined }> = [];
+  const client = buildClient(
+    tokenOr((input, init) => {
+      requests.push({
+        url: new URL(input),
+        method: init?.method ?? "GET",
+        accept: (init?.headers as Record<string, string>)?.accept
+      });
+      return new Response("apk-bytes", { headers: { "content-type": "application/octet-stream" } });
+    })
+  );
+
+  try {
+    const stream = await client.applications().download("key/with space");
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) {
+      chunks.push(Buffer.from(chunk));
+    }
+    assert.equal(Buffer.concat(chunks).toString(), "apk-bytes");
+  } finally {
+    await client.close();
+  }
+
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.method, "GET");
+  assert.equal(requests[0]?.accept, "application/octet-stream");
+  assert.equal(requests[0]?.url.pathname, "/storage/api/v1/public/applications/key%2Fwith%20space");
+});
+
+test("ApplicationApi download rejects an empty file key and surfaces a failed response", async () => {
+  const client = buildClient(tokenOr(() => new Response("not found", { status: 404 })));
+
+  try {
+    await assert.rejects(() => client.applications().download(" "), /fileKey cannot be empty/);
+    await assert.rejects(
+      () => client.applications().download("missing"),
+      (error: unknown) => (error as { status?: number }).status === 404
+    );
+  } finally {
+    await client.close();
+  }
+});
