@@ -36,6 +36,7 @@ export type { Application } from "./model/applications/Application.js";
 export type { Device } from "./model/devices/Device.js";
 export type { DeviceApp } from "./model/devices/apps/DeviceApp.js";
 export type { Pool } from "./model/pools/Pool.js";
+export type { PoolSettings } from "./model/pools/PoolSettings.js";
 export type { ScreenRecord } from "./model/sessions/screenRecord/ScreenRecord.js";
 export type { Session } from "./model/sessions/Session.js";
 export type { StreamUrl } from "./model/sessions/StreamUrl.js";

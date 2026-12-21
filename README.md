@@ -188,11 +188,11 @@ Stop the current session before starting the next unless concurrent sessions are
 | Service | Purpose | Main methods |
 |---|---|---|
 | `client.devices()` | Discover devices and installed applications | `list`, `listByDefaultPool`, `get`, `apps`, `streamTicketUrl` |
-| `client.pools()` | Discover and manage device pools | `list`, `listByDefaultPool`, `create`, `delete`, `addDevices`, `removeDevices` |
+| `client.pools()` | Discover and manage device pools | `list`, `listByDefaultPool`, `create`, `delete`, `settings`, `setReservationEnabled`, `addDevices`, `removeDevices` |
 | `client.allocations()` | Allocate and release devices | `create`, `list`, `delete` |
 | `client.reservations()` | Reserve a device for a future time window | `create`, `list`, `listBySerial`, `listByCode`, `cancel` |
 | `client.sessions()` | Manage test sessions and artifacts | `start`, `list`, `streamUrl`, `streamTicketUrl`, `stop`, `logs`, `screenRecords` |
-| `client.applications()` | Manage APK and IPA artifacts | `upload`, `list`, `delete` |
+| `client.applications()` | Manage APK and IPA artifacts | `upload`, `list`, `download`, `delete` |
 
 List methods return `PageDto<T>` with `page`, `size`, `totalPages`, `totalElements` and `data`.
 
@@ -265,6 +265,21 @@ const request = new DeviceAllocationRequestBuilder()
   .removeApps(RemoveAppSelection.REMOVE_WITHOUT_IS_DEFAULT_APPS)
   .build();
 ```
+
+
+## Pool Settings
+
+Reservation is enabled or disabled per pool. A pool must have reservation enabled before a device in it can be reserved:
+
+```typescript
+const settings = await client.pools().settings("your-pool-id");
+console.log(settings.reservationEnabled);
+
+const updated = await client.pools().setReservationEnabled("your-pool-id", true);
+console.log(updated.reservationEnabled);
+```
+
+`pools().list()` also returns `reservationEnabled` on each pool. Other settings on the pool are left unchanged by `setReservationEnabled`.
 
 ## Reservations
 
@@ -351,6 +366,20 @@ const application = await client.applications().upload(
 ```
 
 Use `fileKey` as the stable application identifier. A returned `downloadUrl` can be temporary.
+
+## Download an Application
+
+Download an application you uploaded as a stream. Only an application owned by your client can be downloaded, and the caller must consume or destroy the returned stream:
+
+```typescript
+import { createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+
+await pipeline(
+  await client.applications().download(application.fileKey!),
+  createWriteStream("/path/to/mobile-app.apk")
+);
+```
 
 ## Error Handling
 

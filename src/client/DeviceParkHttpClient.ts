@@ -95,6 +95,32 @@ export class DeviceParkHttpClient {
   }
 
   /**
+   * Executes a JSON PUT request and returns the raw response body as text.
+   */
+  public async put(
+    path: string,
+    body?: unknown,
+    query?: Record<string, QueryValue>,
+    headers?: Record<string, string>
+  ): Promise<string> {
+    const options: RequestOptions = {
+      headers: {
+        "content-type": "application/json",
+        ...headers
+      }
+    };
+
+    if (body !== undefined) {
+      options.body = JsonMapper.toJson(body);
+    }
+    if (query) {
+      options.query = query;
+    }
+
+    return this.request("PUT", path, options);
+  }
+
+  /**
    * Executes a DELETE request and returns the raw response body as text.
    */
   public async delete(
@@ -135,6 +161,20 @@ export class DeviceParkHttpClient {
   public async getBytes(path: string): Promise<Buffer> {
     const response = await this.execute("GET", path, {});
     return Buffer.from(await response.arrayBuffer());
+  }
+
+  /**
+   * Executes a GET request and returns the response body as a stream, without buffering it in memory.
+   *
+   * The caller owns the stream and must consume or destroy it. A non-2xx response is thrown as an SDK error.
+   */
+  public async getStream(path: string, headers?: Record<string, string>): Promise<Readable> {
+    const options: RequestOptions = {};
+    if (headers) {
+      options.headers = headers;
+    }
+    const response = await this.execute("GET", path, options);
+    return response.body ? Readable.fromWeb(response.body as never) : Readable.from([]);
   }
 
   /**
