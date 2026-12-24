@@ -13,7 +13,7 @@ The SDK provides typed clients for discovering devices, selecting device pools, 
 - Inspect active and queued allocations.
 - Start multiple sequential sessions from the same active allocation.
 - Stop sessions and collect Appium logs or screen recordings.
-- Get a WebSocket URL to watch the device screen of an active session.
+- Get a WebSocket URL to watch the device screen of an active session or of a private device.
 - Retry a request once with a fresh access token when the API answers `401`.
 - Upload, list and delete APK or IPA artifacts.
 - Enable image injection for supported application-upload workflows.
@@ -187,11 +187,12 @@ Stop the current session before starting the next unless concurrent sessions are
 
 | Service | Purpose | Main methods |
 |---|---|---|
-| `client.devices()` | Discover devices and installed applications | `list`, `listByDefaultPool`, `get`, `apps` |
-| `client.pools()` | Discover and manage device pools | `list`, `listByDefaultPool`, `create`, `delete`, `addDevices`, `removeDevices` |
-| `client.allocations()` | Reserve and release devices | `create`, `list`, `delete` |
+| `client.devices()` | Discover devices and installed applications | `list`, `listByDefaultPool`, `get`, `apps`, `streamTicketUrl` |
+| `client.pools()` | Discover and manage device pools | `list`, `listByDefaultPool`, `create`, `delete`, `settings`, `setReservationEnabled`, `addDevices`, `removeDevices` |
+| `client.allocations()` | Allocate and release devices | `create`, `list`, `delete` |
+| `client.reservations()` | Reserve a device for a future time window | `create`, `list`, `listBySerial`, `listByCode`, `cancel` |
 | `client.sessions()` | Manage test sessions and artifacts | `start`, `list`, `streamUrl`, `streamTicketUrl`, `stop`, `logs`, `screenRecords` |
-| `client.applications()` | Manage APK and IPA artifacts | `upload`, `list`, `delete` |
+| `client.applications()` | Manage APK and IPA artifacts | `upload`, `list`, `download`, `delete` |
 
 List methods return `PageDto<T>` with `page`, `size`, `totalPages`, `totalElements` and `data`.
 
@@ -216,6 +217,14 @@ const apps = await client.devices().apps(
   new ListDeviceAppsRequestBuilder().filters([filterRequest]).build()
 );
 ```
+
+Get a one-time WebSocket URL for watching the screen of a private device assigned to your client:
+
+```typescript
+const streamUrl = await client.devices().streamTicketUrl("R58M123ABC");
+```
+
+The URL carries a single-use ticket instead of an access token. Request a new one for every connection and do not log it. A public device is rejected with `409`, and a device that is not assigned to your client with `404`.
 
 List the default pool while retaining pagination and sorting options:
 
@@ -257,6 +266,78 @@ const request = new DeviceAllocationRequestBuilder()
   .build();
 ```
 
+
+## Pool Settings
+
+Reservation is enabled or disabled per pool. A pool must have reservation enabled before a device in it can be reserved:
+
+```typescript
+const settings = await client.pools().settings("your-pool-id");
+console.log(settings.reservationEnabled);
+
+const updated = await client.pools().setReservationEnabled("your-pool-id", true);
+console.log(updated.reservationEnabled);
+```
+
+`pools().list()` also returns `reservationEnabled` on each pool. Other settings on the pool are left unchanged by `setReservationEnabled`.
+
+## Reservations
+
+A reservation holds a device for your client during a future time window. It belongs to the API client, not to an end user: if one client serves several users, keep the owner of each `reservationCode` in your own application.
+
+```typescript
+import {
+  DeviceAllocationRequestBuilder,
+  DeviceReservationRequestBuilder,
+  ReservationFilter,
+  ReservationSearchRequestBuilder,
+  ReservationStatus,
+  SearchOperation
+} from "@device-park/public-sdk";
+
+const startsAt = new Date(Date.now() + 60 * 60 * 1000);
+
+const reservation = await client.reservations().create(
+  new DeviceReservationRequestBuilder()
+    .deviceSerial("R58M123ABC")
+    .devicePoolId("your-pool-id") // required: a pool with reservation enabled
+    .startsAt(startsAt)
+    .endsAt(new Date(startsAt.getTime() + 60 * 60 * 1000))
+    .build()
+);
+
+// Scheduled reservations of the device that have not ended yet
+const scheduled = await client.reservations().list(
+  new ReservationSearchRequestBuilder()
+    .addFilter(ReservationFilter.SERIAL, "R58M123ABC", SearchOperation.EQUAL)
+    .addFilter(ReservationFilter.STATUS, ReservationStatus.SCHEDULED, SearchOperation.EQUAL)
+    .addFilter(ReservationFilter.ENDS_AT, new Date(), SearchOperation.GREATER_THAN)
+    .build()
+);
+
+// Once the window has started, allocate with the code
+await client.allocations().create(
+  new DeviceAllocationRequestBuilder()
+    .serial("R58M123ABC")
+    .reservationCode(reservation.reservationCode)
+    .build()
+);
+
+// A reservation that is still SCHEDULED and no longer needed can be cancelled
+await client.reservations().cancel(reservation.reservationCode);
+```
+
+The server rejects a reservation when:
+
+- `startsAt` is in the past or not before `endsAt`, or `endsAt` is more than 10 days ahead
+- the duration exceeds the pool's max allocation duration
+- the pool is not your client's, does not contain the device or has reservation disabled
+- the device is neither healthy nor busy
+- the window overlaps another scheduled reservation of the device
+- the device is busy and `startsAt` is earlier than the end of its current allocation
+
+While a reservation is active the device can only be allocated with its code. Other allocations on the device end at least 5 minutes before the next reservation starts, and none is accepted when it starts within 5 minutes.
+
 ## Upload an Application
 
 Upload an APK or IPA with a readable Node.js stream:
@@ -285,6 +366,20 @@ const application = await client.applications().upload(
 ```
 
 Use `fileKey` as the stable application identifier. A returned `downloadUrl` can be temporary.
+
+## Download an Application
+
+Download an application you uploaded as a stream. Only an application owned by your client can be downloaded, and the caller must consume or destroy the returned stream:
+
+```typescript
+import { createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+
+await pipeline(
+  await client.applications().download(application.fileKey!),
+  createWriteStream("/path/to/mobile-app.apk")
+);
+```
 
 ## Error Handling
 

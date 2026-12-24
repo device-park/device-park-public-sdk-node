@@ -127,3 +127,41 @@ test("PoolsApi validates pool mutation inputs", async () => {
     await client.close();
   }
 });
+
+test("PoolsApi reads and updates the reservation setting of a pool", async () => {
+  const requests: Array<{ method: string; url: URL; body?: string; contentType?: string }> = [];
+  const fetchImplementation: typeof fetch = async (input, init) => {
+    if (String(input).endsWith("/uaa/oauth2/token")) {
+      return Response.json({ access_token: "token", token_type: "Bearer", expires_in: 3600 });
+    }
+
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? init.body : undefined;
+    const contentType = (init?.headers as Record<string, string>)?.["content-type"];
+    requests.push({ method, url: new URL(String(input)), ...(body === undefined ? {} : { body }), ...(contentType === undefined ? {} : { contentType }) });
+    return Response.json({ reservationEnabled: method === "PUT" ? JSON.parse(body ?? "{}").reservationEnabled : false });
+  };
+
+  const client = DeviceParkApiClient.builder()
+    .url("https://devicepark.testinium.io")
+    .credentials(Credentials.create("client-id", "client-secret"))
+    .fetchImplementation(fetchImplementation)
+    .build();
+
+  try {
+    assert.deepEqual(await client.pools().settings("pool 1"), { reservationEnabled: false });
+    assert.deepEqual(await client.pools().setReservationEnabled("pool 1", true), { reservationEnabled: true });
+    await assert.rejects(() => client.pools().settings(" "), /poolId cannot be empty/);
+    await assert.rejects(() => client.pools().setReservationEnabled("", true), /poolId cannot be empty/);
+  } finally {
+    await client.close();
+  }
+
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0]?.method, "GET");
+  assert.equal(requests[0]?.url.pathname, "/management/api/v1/public/pools/pool%201/settings");
+  assert.equal(requests[1]?.method, "PUT");
+  assert.equal(requests[1]?.url.pathname, "/management/api/v1/public/pools/pool%201/settings");
+  assert.equal(requests[1]?.contentType, "application/json");
+  assert.deepEqual(JSON.parse(requests[1]?.body ?? "{}"), { reservationEnabled: true });
+});

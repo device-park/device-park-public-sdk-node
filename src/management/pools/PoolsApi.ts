@@ -3,6 +3,7 @@ import { JsonMapper } from "../../core/json/JsonMapper.js";
 import type { PageDto } from "../../model/common/PageDto.js";
 import { ListPoolsRequestBuilder, type ListPoolsRequest } from "../../model/pools/ListPoolsRequest.js";
 import type { Pool } from "../../model/pools/Pool.js";
+import type { PoolSettings } from "../../model/pools/PoolSettings.js";
 import { PoolFilter } from "../../model/pools/PoolFilter.js";
 import { SearchOperation } from "../../model/common/SearchOperation.js";
 import { createPaginationQuery } from "../../sdk/core/requestMapping.js";
@@ -70,6 +71,29 @@ export class PoolsApi {
   public async delete(poolId: string): Promise<void> {
     this.assertPoolId(poolId);
     await this.deviceParkHttpClient.delete(`${POOLS_PATH}/${encodeURIComponent(poolId)}`);
+  }
+
+  /**
+   * Reads the settings of a pool owned by the authenticated client.
+   */
+  public async settings(poolId: string): Promise<PoolSettings> {
+    this.assertPoolId(poolId);
+    const response = await this.deviceParkHttpClient.get(`${POOLS_PATH}/${encodeURIComponent(poolId)}/settings`);
+    return JsonMapper.fromJson<PoolSettings>(response);
+  }
+
+  /**
+   * Enables or disables reservation on a pool owned by the authenticated client.
+   *
+   * Other settings on the pool are left unchanged. Resolves with the settings after the update.
+   */
+  public async setReservationEnabled(poolId: string, enabled: boolean): Promise<PoolSettings> {
+    this.assertPoolId(poolId);
+    const response = await this.deviceParkHttpClient.put(
+      `${POOLS_PATH}/${encodeURIComponent(poolId)}/settings`,
+      { reservationEnabled: enabled }
+    );
+    return JsonMapper.fromJson<PoolSettings>(response);
   }
 
   public async addDevices(poolId: string, serials: string[]): Promise<string[]> {

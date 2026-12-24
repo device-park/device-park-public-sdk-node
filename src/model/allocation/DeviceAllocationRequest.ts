@@ -11,6 +11,8 @@ export interface DeviceAllocationRequest {
   platform?: string;
   platformVersion?: string;
   devicePoolId?: string;
+  /** Code of the reservation this allocation consumes; send it together with `serial`. */
+  reservationCode?: string;
   priority: number;
   removeApps: RemoveAppSelectionType;
 }
@@ -53,6 +55,11 @@ export class DeviceAllocationRequestBuilder {
 
   public devicePoolId(devicePoolId: string): this {
     this.request.devicePoolId = devicePoolId;
+    return this;
+  }
+
+  public reservationCode(reservationCode: string): this {
+    this.request.reservationCode = reservationCode;
     return this;
   }
 
