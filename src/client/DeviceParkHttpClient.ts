@@ -4,6 +4,7 @@ import { Credentials } from "../authentication/credentials/Credentials.js";
 import { AccessToken, type AccessTokenResponse } from "../authentication/token/AccessToken.js";
 import { JsonMapper } from "../core/json/JsonMapper.js";
 import { DeviceParkConfigError, DeviceParkHttpError } from "../sdk/errors/index.js";
+import { awaitingFetch } from "./awaitingFetch.js";
 import type { QueryValue } from "../sdk/core/query.js";
 
 export interface HttpClientOptions {
@@ -18,6 +19,10 @@ interface RequestOptions {
   body?: BodyInit;
   headers?: Record<string, string>;
   query?: Record<string, QueryValue>;
+  /** Overrides the client timeout for this request. */
+  timeoutMs?: number;
+  /** Overrides the client fetch implementation for this request. */
+  fetchImplementation?: typeof fetch;
 }
 
 /**
@@ -35,6 +40,7 @@ export class DeviceParkHttpClient {
   private readonly timeoutMs: number;
   private readonly defaultHeaders: Record<string, string>;
   private readonly fetchImplementation: typeof fetch;
+  private readonly awaitingFetchImplementation: typeof fetch;
   private accessToken: AccessToken | null = null;
   private accessTokenPromise: Promise<AccessToken> | null = null;
 
@@ -48,6 +54,7 @@ export class DeviceParkHttpClient {
     this.timeoutMs = options.timeoutMs;
     this.defaultHeaders = { ...options.defaultHeaders };
     this.fetchImplementation = options.fetchImplementation ?? fetch;
+    this.awaitingFetchImplementation = options.fetchImplementation ?? awaitingFetch;
   }
 
   /**
@@ -92,6 +99,21 @@ export class DeviceParkHttpClient {
     }
 
     return this.request("POST", path, options);
+  }
+
+  /**
+   * Executes a JSON POST request whose response arrives only when the server has finished a long
+   * operation, waiting up to `timeoutMs` for it.
+   *
+   * A custom fetch implementation is used when one is configured; it must tolerate the same wait.
+   */
+  public async postAwaiting(path: string, body: unknown, timeoutMs: number): Promise<string> {
+    return this.request("POST", path, {
+      body: JsonMapper.toJson(body),
+      headers: { "content-type": "application/json" },
+      timeoutMs,
+      fetchImplementation: this.awaitingFetchImplementation
+    });
   }
 
   /**
@@ -226,10 +248,11 @@ export class DeviceParkHttpClient {
   private async send(method: string, path: string, options: RequestOptions): Promise<Response> {
     const accessToken = await this.getValidAccessToken();
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? this.timeoutMs);
+    const fetchImplementation = options.fetchImplementation ?? this.fetchImplementation;
 
     try {
-      return await this.fetchImplementation(this.buildUrl(path, options.query), {
+      return await fetchImplementation(this.buildUrl(path, options.query), {
         method,
         body: options.body,
         headers: {

@@ -7,10 +7,16 @@ import {
   ApplicationPaginationRequestBuilder,
   type ApplicationPaginationRequest
 } from "../model/applications/ApplicationPaginationRequest.js";
-import { DeviceParkConfigError } from "../sdk/errors/index.js";
+import { DeviceParkConfigError, DeviceParkHttpError } from "../sdk/errors/index.js";
+import type { ApplicationInstallResult } from "../model/applications/ApplicationInstallResult.js";
+import { ApplicationInstallException } from "./ApplicationInstallException.js";
 import { createPaginationQuery } from "../sdk/core/requestMapping.js";
 
 const APPLICATION_PATH = "/storage/api/v1/public/applications";
+const DEVICE_PATH = "/management/api/v1/public/devices";
+
+/** Covers the longest server-side installation (signing and upload to the device). */
+const INSTALL_TIMEOUT_MS = 15 * 60 * 1000;
 
 /** The storage API serializes the size as `size_in_bytes`; expose it as `sizeInBytes` like the Java SDK model. */
 function normalizeApplication(application: Application): Application {
@@ -22,7 +28,9 @@ function normalizeApplication(application: Application): Application {
 /**
  * Application API service.
  *
- * Base path: `/storage/api/v1/public/applications`
+ * Base paths:
+ * - `/storage/api/v1/public/applications`
+ * - `/management/api/v1/public/devices/{serial}/apps` (install)
  */
 export class ApplicationApi {
   private readonly deviceParkHttpClient: DeviceParkHttpClient;
@@ -105,5 +113,44 @@ export class ApplicationApi {
     }
 
     await this.deviceParkHttpClient.delete(`${APPLICATION_PATH}/${encodeURIComponent(fileKey)}`);
+  }
+
+  /**
+   * Installs an uploaded APK or IPA on a private device of the client, without starting a session.
+   *
+   * The server picks the installation method. The call resolves when the installation has finished,
+   * which can take several minutes, and waits up to 15 minutes regardless of the client's configured
+   * timeout. Giving up does not cancel the installation on the server. To install on several devices,
+   * call it once per device.
+   *
+   * @param deviceSerial serial number of the target device
+   * @param fileKey key of an application uploaded by this client
+   * @throws DeviceParkConfigError if an argument is blank
+   * @throws ApplicationInstallException if the server refused or failed the installation
+   */
+  public async install(deviceSerial: string, fileKey: string): Promise<ApplicationInstallResult> {
+    if (!deviceSerial?.trim()) {
+      throw new DeviceParkConfigError("deviceSerial cannot be empty");
+    }
+    if (!fileKey?.trim()) {
+      throw new DeviceParkConfigError("fileKey cannot be empty");
+    }
+
+    // Authenticate first, so that a rejected credential is not reported as a failed installation.
+    await this.deviceParkHttpClient.currentAccessToken();
+
+    try {
+      const response = await this.deviceParkHttpClient.postAwaiting(
+        `${DEVICE_PATH}/${encodeURIComponent(deviceSerial)}/apps`,
+        { fileKey },
+        INSTALL_TIMEOUT_MS
+      );
+      return JsonMapper.fromJson<ApplicationInstallResult>(response);
+    } catch (error) {
+      if (error instanceof DeviceParkHttpError) {
+        throw new ApplicationInstallException(error.status, error.body, { cause: error });
+      }
+      throw error;
+    }
   }
 }
