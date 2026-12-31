@@ -17,6 +17,7 @@ The SDK provides typed clients for discovering devices, selecting device pools, 
 - Retry a request once with a fresh access token when the API answers `401`.
 - Upload, list and delete APK or IPA artifacts.
 - Enable image injection for supported application-upload workflows.
+- Install an uploaded APK or IPA on a private device without starting a session.
 - Authenticate with OAuth2 client credentials and renew access tokens automatically.
 
 ## Requirements
@@ -192,7 +193,7 @@ Stop the current session before starting the next unless concurrent sessions are
 | `client.allocations()` | Allocate and release devices | `create`, `list`, `delete` |
 | `client.reservations()` | Reserve a device for a future time window | `create`, `list`, `listBySerial`, `listByCode`, `cancel` |
 | `client.sessions()` | Manage test sessions and artifacts | `start`, `list`, `streamUrl`, `streamTicketUrl`, `stop`, `logs`, `screenRecords` |
-| `client.applications()` | Manage APK and IPA artifacts | `upload`, `list`, `download`, `delete` |
+| `client.applications()` | Manage and install APK and IPA artifacts | `upload`, `list`, `download`, `install`, `delete` |
 
 List methods return `PageDto<T>` with `page`, `size`, `totalPages`, `totalElements` and `data`.
 
@@ -380,6 +381,53 @@ await pipeline(
   createWriteStream("/path/to/mobile-app.apk")
 );
 ```
+
+## Install an Application on a Device
+
+Install an uploaded APK or IPA on one of your **private** devices without starting a session:
+
+```typescript
+import {
+  ApplicationInstallError,
+  ApplicationInstallException
+} from "@device-park/public-sdk";
+
+try {
+  const result = await client.applications().install("R58M123ABC", application.fileKey!);
+  console.log(`Installed with ${result.installMethod}`);
+} catch (error) {
+  if (!(error instanceof ApplicationInstallException)) {
+    throw error;
+  }
+  if (error.error === ApplicationInstallError.DEVICE_BUSY) {
+    console.error("The device is in use, try again later");
+  } else {
+    console.error(error.status, error.code, error.message);
+  }
+}
+```
+
+The server chooses the method: `ADB` for Android, `MDM` for an iOS device with an MDM assignment and `ZSIGN` for other iOS devices. `result.bundleId` is `null` for Android.
+
+The call resolves when the installation has finished, which can take several minutes. It waits up to 15 minutes regardless of the client's configured timeout, and giving up does not cancel the installation on the server. A proxy or gateway between your runner and Device Park must allow a request that long. Install on several devices by calling it once per device.
+
+This call uses `node:http`, because Node's built-in `fetch` stops waiting for a response after 5 minutes. A `fetchImplementation` set on the builder is used instead, and must tolerate the same wait.
+
+| `error.error` | `error.code` | HTTP | Cause |
+|---|---|---|---|
+| `DEVICE_NOT_FOUND` | `APP_INSTALL_ERR001` | 404 | The device does not exist, is not assigned to your client or is disabled |
+| `PUBLIC_DEVICE_NOT_SUPPORTED` | `APP_INSTALL_ERR002` | 403 | The device is public |
+| `DEVICE_OFFLINE` | `APP_INSTALL_ERR003` | 409 | The device is offline or not ready |
+| `DEVICE_BUSY` | `APP_INSTALL_ERR004` | 409 | The device is allocated, running, reserved or already installing |
+| `PLATFORM_MISMATCH` | `APP_INSTALL_ERR005` | 400 | APK on an iOS device or IPA on an Android device |
+| `APPLICATION_NOT_FOUND` | `APP_INSTALL_ERR006` | 404 | The `fileKey` does not exist or belongs to another client |
+| `DEVICE_NOT_PROVISIONED` | `APP_INSTALL_ERR007` | 409 | The iOS device has no certificate, which this installation needs |
+| `APPLICATION_METADATA_MISSING` | `APP_INSTALL_ERR008` | 422 | The IPA lacks information required for an MDM install |
+| `SIGNING_FAILED` | `APP_INSTALL_ERR009` | 422 | The application could not be signed |
+| `INSTALLATION_FAILED` | `APP_INSTALL_ERR010` | 422 | The device, hub or MDM server rejected the installation |
+| `TIMEOUT` | `APP_INSTALL_ERR011` | 504 | The installation timed out |
+
+Any other response, for example from a proxy, has `error.error` equal to `UNKNOWN`. `ApplicationInstallException` is a `DeviceParkHttpError`.
 
 ## Error Handling
 

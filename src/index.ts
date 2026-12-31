@@ -17,6 +17,15 @@ export {
   type RemoveAppSelectionType
 } from "./model/allocation/RemoveAppSelection.js";
 export { ApplicationFilter } from "./model/applications/ApplicationFilter.js";
+export {
+  ApplicationInstallError,
+  ApplicationInstallException,
+  type ApplicationInstallErrorType
+} from "./applications/ApplicationInstallException.js";
+export type {
+  ApplicationInstallMethod,
+  ApplicationInstallResult
+} from "./model/applications/ApplicationInstallResult.js";
 export { DeviceFilter } from "./model/devices/DeviceFilter.js";
 export { DeviceAppFilter } from "./model/devices/apps/DeviceAppFilter.js";
 export { PoolFilter } from "./model/pools/PoolFilter.js";
